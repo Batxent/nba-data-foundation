@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.3.0
+
+Run `nba-foundation update warehouse` to append newly completed regular-season and playoff games from the current NBA schedule. The command downloads and validates NBA play-by-play and box scores before publishing a local release. Use `--since YYYY-MM-DD` to backfill missing games by Eastern game date. Existing game IDs are skipped, including games with later corrections.
+
 ## 0.2.0
 
 Adds producer JSON Schemas and a reusable partition writer, a release-pinned Python catalog, bounded previews, coverage against expected games, source lookup, streaming Arrow batches, distributed file plans, scoped Parquet exports, a point-in-time home-win training recipe, and optional HTTP/OpenAPI access. Storage format 1 is unchanged. See [the interface guide](docs/architecture.md).
