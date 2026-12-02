@@ -1,0 +1,55 @@
+# NBA Data Foundation
+
+Build a versioned basketball research catalog on your own machine. Each release includes a portable DuckDB database, immutable Parquet partitions, source references and game-level coverage. A researcher can pin the release ID, inspect exclusions and rebuild the database after moving the warehouse.
+
+## Try it with fictional games
+
+Python 3.11+ and a local filesystem with hard-link support are required.
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+pip install .
+nba-foundation demo sample
+nba-foundation build sample warehouse
+nba-foundation verify warehouse
+nba-foundation restore warehouse restored.duckdb
+python -c "import duckdb; print(duckdb.connect('restored.duckdb', read_only=True).sql('FROM coverage_summary'))"
+```
+
+The example has two scheduled games, one event feed and one injury report. The report was published before tip-off and collected the following day. Query `injury_t60_published` and `injury_t60_system` to see which historical questions it can answer.
+
+## Import NBA LiveData locally
+
+Supply a ScheduleLeagueV2 response, plus uncompressed LiveData files in one directory named `playbyplay_GAMEID.json` and `boxscore_GAMEID.json`. Use a frozen schedule with the intended date coverage. The converter reads completed regular-season and playoff games in that snapshot. Play-in, cup finals and exhibitions have distinct stage identifiers and are outside this adapter. Each expected game gets a coverage record even if its feeds are absent. Event and box facts from this adapter are admitted together after checking game identity, all periods, the final score and player scoring totals.
+
+```sh
+nba-foundation convert-nba schedule.json feeds inputs
+nba-foundation build inputs warehouse
+```
+
+Other adapters can write the same [table contract](SCHEMA.md). Supply data you are entitled to process. This repository distributes software and fictional fixtures. Upstream data, marks, images and feeds retain their own terms. See [NBA terms](https://www.nba.com/termsofuse).
+
+## Query and reproduce a release
+
+Read `warehouse/CURRENT` to get its 64-character release ID. Open `warehouse/releases/<id>/catalog.duckdb` with any compatible DuckDB client. The database is self-contained and opens read-only without the source archive.
+
+```sql
+SELECT season, stage, dataset, status, games FROM coverage_summary ORDER BY ALL;
+SELECT game_id, source, reason FROM coverage WHERE status = 'rejected';
+SELECT * FROM events WHERE game_id = 'demo-1' ORDER BY source_order;
+```
+
+`build` processes the complete inventory supplied for that release. It reuses unchanged partitions and rebuilds the query database; a one-game correction currently rewrites its input partition and the database. Validation runs before the current pointer switches. Existing release IDs remain available. Concurrent builds of different snapshots publish in completion order; pin an ID when repeatability matters.
+
+`verify` checks the manifest, Parquet object bytes and the local catalog checksum. These hashes detect changes and corruption; they provide no external publisher authentication. `restore --version ID` builds a **new** database from the verified Parquet files. Use the same tagged builder and pinned DuckDB version. Byte layout of a rebuilt DuckDB file can vary while query results remain identical. Copy `objects/`, the selected release directory and optionally `CURRENT` to transport a release. Keep private warehouses separate from public artifacts.
+
+```sh
+nba-foundation diff warehouse OLD_RELEASE NEW_RELEASE
+nba-foundation restore warehouse another.duckdb --version OLD_RELEASE
+python -m unittest discover -s tests -v
+```
+
+## Contribute
+
+Report data issues with the dataset, game ID, source revision, expected result and a minimal shareable example. For a parser change, add a fictional regression fixture and document how coverage or derived results change. Keep source order and source identifiers intact. An incompatible contract or transformation change requires a documented release and its own reproducible builder. See the [schema](SCHEMA.md) and [release notes](CHANGELOG.md). Code and the fictional examples are licensed under Apache-2.0.

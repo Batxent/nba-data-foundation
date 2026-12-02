@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nba-data-foundation"
+version = "0.1.0"
+description = "Reproducible basketball research catalogs with game-level coverage"
+requires-python = ">=3.11"
+dependencies = ["duckdb==1.4.3"]
+license = {text = "Apache-2.0"}
+readme = "README.md"
+
+[project.scripts]
+nba-foundation = "nba_foundation.__main__:main"
+
+[tool.setuptools]
+packages = ["nba_foundation"]
