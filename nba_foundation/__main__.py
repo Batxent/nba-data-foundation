@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import date
 from .update import update, CDN, DownloadError
 
+from .storage import compact
 from . import access_cli
 from . import build, restore, verify
 from .changes import changes
@@ -47,11 +48,19 @@ def main():
         type=int,
         help="expire cached bodies unused for this many days",
     )
+    p.add_argument(
+        "--keep-hot", type=int, help="compact older catalogs after a successful update"
+    )
     cache = p.add_mutually_exclusive_group()
     cache.add_argument(
         "--raw-cache", type=Path, help="directory for content-addressed source bodies"
     )
     cache.add_argument("--no-raw-cache", action="store_true")
+    p = commands.add_parser(
+        "compact", help="deduplicate older catalog files; keep CURRENT hot"
+    )
+    p.add_argument("warehouse", type=Path)
+    p.add_argument("--keep", type=int, default=1)
     p = commands.add_parser("build")
     p.add_argument("inputs", type=Path)
     p.add_argument("warehouse", type=Path)
@@ -77,24 +86,30 @@ def main():
     elif args.command == "convert-nba":
         convert(args.schedule, args.feeds, args.inputs)
     elif args.command == "update":
+        if args.keep_hot is not None and args.keep_hot < 1:
+            parser.error("--keep-hot must be at least one")
         try:
-            print(
-                json.dumps(
-                    update(
-                        args.warehouse,
-                        args.since,
-                        args.base_url,
-                        refresh=args.refresh,
-                        through=args.through,
-                        raw_retention_days=args.raw_retention_days,
-                        raw_cache=args.raw_cache,
-                        cache_raw=not args.no_raw_cache,
-                    ),
-                    indent=2,
-                )
+            result = update(
+                args.warehouse,
+                args.since,
+                args.base_url,
+                refresh=args.refresh,
+                through=args.through,
+                raw_retention_days=args.raw_retention_days,
+                raw_cache=args.raw_cache,
+                cache_raw=not args.no_raw_cache,
             )
         except (OSError, ValueError, KeyError, RuntimeError, DownloadError) as exc:
             parser.exit(1, f"Update failed: {exc}\n")
+        if args.keep_hot is not None and result["release"]:
+            try:
+                result["storage"] = compact(args.warehouse, args.keep_hot)
+            except (OSError, ValueError) as exc:
+                print(json.dumps(result, indent=2))
+                parser.exit(1, f"Update succeeded but compaction failed: {exc}\n")
+        print(json.dumps(result, indent=2))
+    elif args.command == "compact":
+        print(json.dumps(compact(args.warehouse, args.keep), indent=2))
     elif args.command == "build":
         print(build(args.inputs, args.warehouse))
     elif args.command == "diff":

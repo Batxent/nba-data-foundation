@@ -19,6 +19,7 @@ from filelock import FileLock
 from .livedata import box_rows, event_rows
 from .ingest import Partition, normalized
 from .release import _build, frozen
+from .storage import catalog_access
 
 CDN = "https://cdn.nba.com/static/json"
 EASTERN = ZoneInfo("America/New_York")
@@ -96,9 +97,13 @@ def inventory(out):
     if not (out / "CURRENT").exists():
         return None, None, games, coverage, sources
     version, base = frozen(out)
-    with duckdb.connect(
-        str(out / "releases" / version / "catalog.duckdb"), read_only=True
-    ) as db:
+    with (
+        catalog_access(
+            out / "releases" / version,
+            lambda path: duckdb.connect(str(path), read_only=True),
+        ) as connection,
+        connection as db,
+    ):
         fields = [r[0] for r in db.execute("DESCRIBE games").fetchall()]
         for row in db.execute("SELECT * FROM games").fetchall():
             game = dict(zip(fields, row))

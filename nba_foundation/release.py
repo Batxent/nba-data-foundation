@@ -15,10 +15,13 @@ from filelock import FileLock
 
 import duckdb
 
+from .storage import INDEX, unpack
 from .history import add_history
 from .schema import KEYS, TABLES, VIEWS
 
 FORMAT = 1
+# v0.4.0 and v0.5.0 use identical relational build rules.
+V040_RULES = "eedc9345c310ceec7e12c2df856338b409619a5f1143d583a65ba29a1335f35e"
 SHA = re.compile("[0-9a-f]{64}")
 
 
@@ -75,11 +78,13 @@ def verify(out, version=None, *, catalog=True):
                 raise ValueError(f"Object checksum mismatch: {path.name}")
     if catalog:
         folder = out / "releases" / version
-        if (
-            checksum(folder / "catalog.duckdb")
-            != (folder / "catalog.sha256").read_text().strip()
-        ):
-            raise ValueError("Catalog checksum mismatch")
+        try:
+            actual = checksum(folder / "catalog.duckdb")
+        except FileNotFoundError:
+            unpack(folder)
+        else:
+            if actual != (folder / "catalog.sha256").read_text().strip():
+                raise ValueError("Catalog checksum mismatch")
     return version
 
 
@@ -150,17 +155,22 @@ def validate_database(db):
 def restore(out, version, database):
     version = verify(out, version, catalog=False)
     _, manifest = frozen(out, version)
-    if (
-        manifest["rules_sha256"] != rule_digest()
-        or manifest["duckdb"] != duckdb.__version__
-    ):
-        raise ValueError(
-            "Restore requires the original catalog rules and DuckDB version"
-        )
+    folder = out / "releases" / version
     database.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=database.parent) as tmp:
         staged = Path(tmp) / "catalog.duckdb"
-        load_database(out, manifest["tables"], staged)
+        if (folder / INDEX).exists() and not (folder / "catalog.duckdb").exists():
+            with staged.open("xb") as output:
+                unpack(folder, output)
+        else:
+            if (
+                manifest["rules_sha256"] not in (rule_digest(), V040_RULES)
+                or manifest["duckdb"] != duckdb.__version__
+            ):
+                raise ValueError(
+                    "Restore requires the original catalog rules and DuckDB version"
+                )
+            load_database(out, manifest["tables"], staged)
         os.link(staged, database)  # exclusive publish, including concurrent restores
     return database
 
@@ -266,9 +276,9 @@ def _build(inputs, out, *, base=None, replacements=None, producer=None, metrics=
     previous = {}
     if (out / "CURRENT").exists():
         previous_id, current = frozen(out)
-        if (
-            current["duckdb"] == duckdb.__version__
-            and current["rules_sha256"] == rule_digest()
+        if current["duckdb"] == duckdb.__version__ and current["rules_sha256"] in (
+            rule_digest(),
+            V040_RULES,
         ):
             previous = {
                 (t, e["partition"], e["input_sha256"]): e
@@ -359,6 +369,10 @@ def _build(inputs, out, *, base=None, replacements=None, producer=None, metrics=
             except OSError:
                 if not dest.is_dir():
                     raise
+        if not (dest / "catalog.duckdb").exists():
+            with (tmp / "rehydrated.duckdb").open("xb") as output:
+                unpack(dest, output)
+            os.replace(tmp / "rehydrated.duckdb", dest / "catalog.duckdb")
         started = perf_counter()
         verify(out, version)
         metrics["verify_seconds"] = round(perf_counter() - started, 3)

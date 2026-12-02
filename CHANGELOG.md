@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.5.0
+
+Compact historical DuckDB catalogs into shared compressed blocks. Use `update --keep-hot N` or `compact --keep N`. Pinned queries, comparison, verification and restore support packed releases. Restoring a packed catalog reproduces the original database bytes.
+
 ## 0.4.0
 
 Updates publish daily coverage, repair incomplete games and refresh official corrections. Raw source caching records URL, receipt time and digest. Compatible warehouses update their catalog incrementally. Use `Catalog.verified_finals(season, day)` for release-pinned official scores.

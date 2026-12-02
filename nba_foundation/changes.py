@@ -1,6 +1,9 @@
 """Summarize partition revisions and coverage transitions between pinned releases."""
 
+from contextlib import ExitStack
+
 import duckdb
+from .storage import catalog_access
 
 from .release import frozen, literal, verify
 
@@ -22,11 +25,18 @@ def changes(warehouse, old, new=None):
         for t, p in sorted(left.keys() | right.keys())
         if left.get((t, p)) != right.get((t, p))
     ]
-    with duckdb.connect() as db:
+    with ExitStack() as storage, duckdb.connect() as db:
         for version, alias in ((old, "previous"), (new, "current_release")):
             verify(warehouse, version)
-            path = warehouse / "releases" / version / "catalog.duckdb"
-            db.execute(f"ATTACH {literal(path)} AS {alias} (READ_ONLY)")
+            folder = warehouse / "releases" / version
+            storage.enter_context(
+                catalog_access(
+                    folder,
+                    lambda path: db.execute(
+                        f"ATTACH {literal(path)} AS {alias} (READ_ONLY)"
+                    ),
+                )
+            )
         rows = db.sql("""SELECT dataset,source,a.status AS old_status,b.status AS new_status,count(*) AS games
             FROM previous.coverage a FULL JOIN current_release.coverage b USING(game_id,dataset,source)
             WHERE (a.status,a.reason) IS DISTINCT FROM (b.status,b.reason)

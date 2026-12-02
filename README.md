@@ -7,7 +7,7 @@ Build a versioned basketball research catalog on your own machine. Each release 
 From a Python 3.11+ project managed by uv, run:
 
 ```sh
-uv add "nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.4.0"
+uv add "nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.5.0"
 ```
 
 Commit `pyproject.toml` and `uv.lock`. Other contributors can then run `uv sync` to install the same environment.
@@ -15,7 +15,7 @@ Commit `pyproject.toml` and `uv.lock`. Other contributors can then run `uv sync`
 For a pip project, add this line to `requirements.txt` and run `python -m pip install -r requirements.txt` in the project environment:
 
 ```text
-nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.4.0
+nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.5.0
 ```
 
 To fetch new games, run `uv run nba-foundation update ./warehouse` (or `nba-foundation update ./warehouse` in an activated environment). Once the command reports a release, open it from a script or notebook using that same environment and warehouse path:
@@ -63,6 +63,18 @@ The updater records feed URLs, receipt times, SHA-256 digests and the adapter ve
 
 Preparation runs outside the publish lock. If a different writer publishes during preparation, rerun against the new release. Compatible releases update the affected catalog rows and reuse immutable Parquet; an older ruleset triggers a full catalog rebuild once. Each release still exposes a standalone database. The result includes preparation, publication, catalog and full verification timings. For models, `Catalog.verified_finals(season, day)` returns official scores with team identities, provider, source digest and release ID.
 
+## Limit historical catalog storage
+
+Use `nba-foundation update warehouse --keep-hot 2` for routine updates. To compact an existing warehouse without fetching games:
+
+```sh
+nba-foundation compact warehouse --keep 2
+```
+
+This retains CURRENT and skips the newest other release by manifest timestamp. Older standalone catalog files are split into shared compressed 1 MiB blocks, read back and checked against the original SHA-256 before their hot copies are removed. Omitting storage options preserves the existing layout. Repeating compaction is safe. The reported byte counts describe logical catalog bytes removed and new compressed block payloads. Physical savings depend on filesystem sharing.
+
+Use `with Catalog(warehouse, version) as catalog:` for pinned research. Opening a packed catalog temporarily materializes one database in the system temporary directory for the lifetime of the handle. Allow space for its uncompressed size. For an external SQL tool, use `nba-foundation restore warehouse /path/to/copy.duckdb --version ID`. The current release remains directly accessible. Back up or move `catalog-blocks/` together with `objects/`, `releases/` and `CURRENT`. Parquet, raw-cache retention and independent data revisions keep their existing lifetimes.
+
 ## Try it with fictional games
 
 Python 3.11+ and a local filesystem with hard-link support are required.
@@ -103,7 +115,7 @@ Other adapters can write the same [table contract](SCHEMA.md). Supply data you a
 
 ## Query and reproduce a release
 
-Read `warehouse/CURRENT` to get its 64-character release ID. Open `warehouse/releases/<id>/catalog.duckdb` with any compatible DuckDB client. The database is self-contained and opens read-only without the source archive.
+Read `warehouse/CURRENT` to get its 64-character release ID. For a hot release, open `warehouse/releases/<id>/catalog.duckdb` with any compatible DuckDB client. The database is self-contained and opens read-only without the source archive.
 
 ```sql
 SELECT season, stage, dataset, status, games FROM coverage_summary ORDER BY ALL;
@@ -113,7 +125,7 @@ SELECT * FROM events WHERE game_id = 'demo-1' ORDER BY source_order;
 
 `build` processes the complete inventory supplied for that release. It reuses unchanged partitions and rebuilds the query database; a one-game correction currently rewrites its input partition and the database. Validation runs before the current pointer switches. Existing release IDs remain available. Concurrent builds of different snapshots publish in completion order; pin an ID when repeatability matters.
 
-`verify` checks the manifest, Parquet object bytes and the local catalog checksum. These hashes detect changes and corruption; they provide no external publisher authentication. `restore --version ID` builds a **new** database from the verified Parquet files. Use the same tagged builder and pinned DuckDB version. Byte layout of a rebuilt DuckDB file can vary while query results remain identical. Copy `objects/`, the selected release directory and optionally `CURRENT` to transport a release. Keep private warehouses separate from public artifacts.
+`verify` checks the manifest, Parquet object bytes and the local catalog checksum. These hashes detect changes and corruption; they provide no external publisher authentication. `restore --version ID` builds a **new** database from the verified Parquet files. Use the same tagged builder and pinned DuckDB version. Byte layout of a rebuilt DuckDB file can vary while query results remain identical. Copy `objects/`, `catalog-blocks/` if present, the selected release directory and optionally `CURRENT` to transport a release. Keep private warehouses separate from public artifacts.
 
 ```sh
 nba-foundation diff warehouse OLD_RELEASE NEW_RELEASE

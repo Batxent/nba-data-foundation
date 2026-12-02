@@ -13,6 +13,7 @@ import duckdb
 
 from .release import SHA, checksum, frozen, literal, object_path
 from .schema import KEYS
+from .storage import catalog_access
 
 API_VERSION = 1
 
@@ -158,8 +159,11 @@ class Catalog:
     def __init__(self, warehouse, version=None):
         self.warehouse = Path(warehouse)
         self.release_id, self._manifest = frozen(self.warehouse, version)
-        database = self.warehouse / "releases" / self.release_id / "catalog.duckdb"
-        self._db = duckdb.connect(str(database), read_only=True)
+        folder = self.warehouse / "releases" / self.release_id
+        self._storage = catalog_access(
+            folder, lambda path: duckdb.connect(str(path), read_only=True)
+        )
+        self._db = self._storage.__enter__()
         self._db.execute("SET TimeZone='UTC'")
         available = {r[0] for r in self._db.execute("SHOW TABLES").fetchall()}
         self._names = sorted(available & GRAINS.keys())
@@ -169,6 +173,7 @@ class Catalog:
 
     def close(self):
         self._db.close()
+        self._storage.__exit__(None, None, None)
 
     def __exit__(self, *_):
         self.close()
