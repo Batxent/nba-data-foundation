@@ -1,73 +1,13 @@
 """Offline adapter for NBA scheduleleaguev2 and paired LiveData JSON."""
 
-import gzip
 import hashlib
 import json
 import re
-from contextlib import ExitStack
 from datetime import datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
-class Partition:
-    """Write one bounded partition per table without retaining a season in RAM."""
-
-    def __init__(self, path, name):
-        self.path, self.name = Path(path), name
-        self.stack = ExitStack()
-        self.files = {}
-        self.sources = set()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return self.stack.__exit__(*exc)
-
-    def put(self, table, row):
-        if table not in self.files:
-            folder = self.path / table
-            folder.mkdir(parents=True, exist_ok=True)
-            out = self.stack.enter_context(
-                (folder / (self.name + ".ndjson.gz")).open("xb")
-            )
-            self.files[table] = self.stack.enter_context(
-                gzip.GzipFile(
-                    filename="", fileobj=out, mode="wb", mtime=0, compresslevel=1
-                )
-            )
-        self.files[table].write(
-            (json.dumps(row, separators=(",", ":"), allow_nan=False) + "\n").encode()
-        )
-
-    def source(self, sha, provider, locator, received=None):
-        key = sha, locator
-        if key not in self.sources:
-            self.sources.add(key)
-            self.put(
-                "sources",
-                dict(
-                    source_sha256=sha,
-                    provider=provider,
-                    locator=locator,
-                    received_at=received,
-                ),
-            )
-        return sha
-
-    def coverage(self, gid, dataset, provider, status, reason=None, sha=None):
-        self.put(
-            "coverage",
-            dict(
-                game_id=gid,
-                dataset=dataset,
-                source=provider,
-                status=status,
-                reason=reason,
-                source_sha256=sha,
-            ),
-        )
+from .ingest import Partition
 
 
 def event_rows(game, stream, box, sha):

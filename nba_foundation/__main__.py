@@ -2,6 +2,7 @@ import argparse
 import json
 from pathlib import Path
 
+from . import access_cli
 from . import build, restore, verify
 from .changes import changes
 from .demo import demo
@@ -30,7 +31,13 @@ def main():
     p.add_argument("warehouse", type=Path)
     p.add_argument("old")
     p.add_argument("new", nargs="?")
+    access_cli.register(commands)
     args = parser.parse_args()
+    if getattr(args, "access", False):
+        try:
+            return access_cli.run(args)
+        except (ValueError, KeyError, OSError) as exc:
+            parser.exit(1, f"{exc}\n")
     if args.command == "demo":
         demo(args.inputs)
     elif args.command == "convert-nba":

@@ -2,6 +2,19 @@
 
 Build a versioned basketball research catalog on your own machine. Each release includes a portable DuckDB database, immutable Parquet partitions, source references and game-level coverage. A researcher can pin the release ID, inspect exclusions and rebuild the database after moving the warehouse.
 
+## Choose an interface
+
+| Task | Entry point |
+|---|---|
+| Add a source | `nba-foundation contract games` and the streaming `nba_foundation.ingest.Partition` writer |
+| Audit a cohort | `Catalog.coverage(dataset, source, GameScope(...))` includes unassessed games in the denominator |
+| Analyze a season | Project and filter with `Catalog.scan`, read Arrow batches, or export a checksummed subset |
+| Scan in Spark or Arrow Dataset | `nba-foundation partitions warehouse events` returns the exact immutable Parquet file list |
+| Build a training set | `nba-foundation training-set` exports decision-time features, labels, chronological splits and a recipe receipt |
+| Connect an application or AI tool | Install `.[api]`, run `nba-foundation serve warehouse`, then open `http://127.0.0.1:8765/docs` or `/openapi.json` |
+
+Read the [architecture and interface guide](docs/architecture.md) for executable examples, timing assumptions and the distributed deployment design. Install `.[arrow]` for streaming Arrow record batches. The core package reads and writes Parquet through DuckDB.
+
 ## Try it with fictional games
 
 Python 3.11+ and a local filesystem with hard-link support are required.
