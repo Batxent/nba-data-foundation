@@ -1,0 +1,31 @@
+---
+name: nba-data-foundation
+description: Use the nba-foundation CLI to update a local NBA Data Foundation warehouse, check game-level coverage, and query or export release-pinned play-by-play and box scores.
+---
+
+# NBA Data Foundation
+
+Use the warehouse path supplied by the user or already used by their project. For a new warehouse, the examples use `warehouse` relative to the project. For read-only questions, open the existing release. If the CLI is missing, install it in the project's Python 3.11+ environment:
+
+```sh
+python -m pip install "git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0"
+```
+
+## Bring in new games
+
+Run `nba-foundation update warehouse` when the user requests fresh data. It fetches final regular-season and playoff games directly from the NBA CDN. Interpret “yesterday” by the US Eastern game date. For a requested backfill, pass `--since YYYY-MM-DD` (inclusive, within the upstream schedule's season). The updater skips existing game IDs, including games with coverage gaps or later scoring corrections.
+
+Report the returned `release` and the count of `added_games`. An empty list means the command added zero games. For a newly created warehouse the release can be null on a day without eligible finals. In a running notebook reopen the Catalog to see a newly published release.
+
+## Answer a research question
+
+Use the requested release ID, or read `warehouse/CURRENT` once and use that ID across the analysis. Keep game IDs as strings, including leading zeros. Substitute the actual warehouse, release ID and game ID below.
+
+```sh
+nba-foundation coverage warehouse events --source "NBA LiveData" --game-id GAME_ID --version RELEASE_ID
+nba-foundation preview warehouse events --game-id GAME_ID --version RELEASE_ID
+```
+
+Inspect the coverage status before interpreting an empty result. For team or player box scores use `team_game` or `player_game`. For full event sequences, query the release's `catalog.duckdb` read-only and order by `source_order` within each game. For a reusable subset, use `nba-foundation export --help` and pin the same release. Include the release ID and relevant gaps when reporting research results.
+
+For older seasons or corrections, consult the [offline import workflow](https://github.com/Batxent/nba-data-foundation/blob/v0.3.0/README.md#import-nba-livedata-locally). An offline build takes a complete inventory, so building a single-game input into an existing warehouse can remove other games from the new current release.

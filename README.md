@@ -15,6 +15,14 @@ Build a versioned basketball research catalog on your own machine. Each release 
 
 Read the [architecture and interface guide](docs/architecture.md) for executable examples, timing assumptions and the distributed deployment design. Install `.[arrow]` for streaming Arrow record batches. The core package reads and writes Parquet through DuckDB.
 
+## Use with Codex
+
+Open this checkout in Codex to use the bundled [nba-data-foundation skill](.agents/skills/nba-data-foundation/SKILL.md). To use it in another project, ask Codex:
+
+> Use $skill-installer to install the skill from https://github.com/Batxent/nba-data-foundation/tree/main/.agents/skills/nba-data-foundation
+
+Restart Codex after installing. Try “Use $nba-data-foundation to update my warehouse and show which games were added” or “Check play-by-play coverage for this game in my local warehouse.”
+
 ## Update a local warehouse
 
 Run `nba-foundation update warehouse` whenever you want new finals. On first use it checks games from yesterday (US Eastern time) through the current schedule. On subsequent runs it also checks back to the latest game date already in the warehouse. To request an earlier start in the upstream season, use `nba-foundation update warehouse --since 2026-11-01`. The output lists added NBA game IDs and the resulting release ID. A new Catalog handle opens that release.
