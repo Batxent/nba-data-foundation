@@ -2,7 +2,7 @@ import argparse
 import json
 from pathlib import Path
 from datetime import date
-from .update import update, CDN
+from .update import update, CDN, DownloadError
 
 from . import access_cli
 from . import build, restore, verify
@@ -34,6 +34,24 @@ def main():
     p.add_argument(
         "--base-url", default=CDN, help="NBA static/json root or compatible mirror"
     )
+    p.add_argument(
+        "--refresh",
+        action="store_true",
+        help="recheck verified LiveData in the selected window",
+    )
+    p.add_argument(
+        "--through", type=date.fromisoformat, help="last Eastern game date (inclusive)"
+    )
+    p.add_argument(
+        "--raw-retention-days",
+        type=int,
+        help="expire cached bodies unused for this many days",
+    )
+    cache = p.add_mutually_exclusive_group()
+    cache.add_argument(
+        "--raw-cache", type=Path, help="directory for content-addressed source bodies"
+    )
+    cache.add_argument("--no-raw-cache", action="store_true")
     p = commands.add_parser("build")
     p.add_argument("inputs", type=Path)
     p.add_argument("warehouse", type=Path)
@@ -61,9 +79,21 @@ def main():
     elif args.command == "update":
         try:
             print(
-                json.dumps(update(args.warehouse, args.since, args.base_url), indent=2)
+                json.dumps(
+                    update(
+                        args.warehouse,
+                        args.since,
+                        args.base_url,
+                        refresh=args.refresh,
+                        through=args.through,
+                        raw_retention_days=args.raw_retention_days,
+                        raw_cache=args.raw_cache,
+                        cache_raw=not args.no_raw_cache,
+                    ),
+                    indent=2,
+                )
             )
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, RuntimeError, DownloadError) as exc:
             parser.exit(1, f"Update failed: {exc}\n")
     elif args.command == "build":
         print(build(args.inputs, args.warehouse))

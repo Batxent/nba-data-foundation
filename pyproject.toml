@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nba-data-foundation"
-version = "0.3.0"
+version = "0.4.0"
 description = "Reproducible basketball research catalogs with game-level coverage"
 requires-python = ">=3.11"
 dependencies = ["duckdb==1.4.3", "pytz", "filelock>=3.13", "curl_cffi>=0.10"]

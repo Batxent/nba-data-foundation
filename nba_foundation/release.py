@@ -5,7 +5,10 @@ import json
 import os
 import re
 import shutil
+import sys
+import subprocess
 import tempfile
+from time import perf_counter
 from pathlib import Path
 
 from filelock import FileLock
@@ -90,56 +93,58 @@ def load_database(out, tables, database):
                     f"INSERT INTO {table} BY NAME SELECT * FROM read_parquet(?)",
                     [str(object_path(out, part))],
                 )
-        for table in set(TABLES) - {"games", "sources"}:
-            if db.execute(
-                f"SELECT count(*) FROM {table} ANTI JOIN games USING(game_id)"
-            ).fetchone()[0]:
-                raise ValueError(f"{table} contains an unknown game")
-        bad = db.execute("""SELECT game_id FROM games WHERE season IS NULL OR stage IS NULL OR
-            game_date IS NULL OR home_id IS NULL OR away_id IS NULL OR home_id=away_id
-            UNION ALL SELECT game_id FROM coverage WHERE status IS NULL OR status NOT IN
-            ('verified','rejected','missing','not_applicable') OR
-            (status<>'verified' AND coalesce(reason,'')='') LIMIT 1""").fetchone()
-        if bad:
-            raise ValueError(f"Invalid game or coverage record: {bad}")
-        for table in set(TABLES) - {"sources"}:
-            if db.execute(f"""SELECT count(*) FROM {table} t WHERE source_sha256 IS NOT NULL AND
-                NOT EXISTS (SELECT 1 FROM sources s WHERE s.source_sha256=t.source_sha256)""").fetchone()[
-                0
-            ]:
-                raise ValueError(f"{table} contains an unknown source")
-        if db.execute(
-            "SELECT count(*) FROM games g WHERE NOT EXISTS (SELECT 1 FROM coverage c WHERE g.game_id=c.game_id)"
-        ).fetchone()[0]:
-            raise ValueError("Game missing its coverage declaration")
-        for table in ("team_game", "player_game", "events", "injury_reports"):
-            mismatch = db.execute(
-                f"""
-                WITH actual AS (SELECT DISTINCT game_id FROM {table}),
-                declared AS (SELECT DISTINCT game_id FROM coverage WHERE dataset=? AND status='verified')
-                SELECT game_id FROM declared ANTI JOIN actual USING(game_id)
-                LIMIT 1""",
-                [table],
-            ).fetchone()
-            if mismatch:
-                raise ValueError(
-                    f"{table} declared verified without rows: {mismatch[0]}"
-                )
-        bad_final = db.execute("""
-            WITH ends AS (SELECT game_id,count(DISTINCT period) n,min(period) first_period,
-              max(period) last_period,arg_max(score_home,source_order) h,
-              arg_max(score_away,source_order) a FROM events GROUP BY game_id)
-            SELECT game_id FROM ends JOIN games USING(game_id)
-            WHERE first_period<>1 OR n<>last_period OR n<4 OR h IS DISTINCT FROM home_score OR
-            a IS DISTINCT FROM away_score LIMIT 1""").fetchone()
-        if bad_final:
-            raise ValueError(f"Event periods or final score differ: {bad_final[0]}")
+        validate_database(db)
         parts = tables["history_events"]
         if parts:
             files = [str(object_path(out, p)) for p in parts]
             add_history(db, parts, files)
         db.execute(VIEWS)
         db.execute("ANALYZE")
+
+
+def validate_database(db):
+    for table in set(TABLES) - {"games", "sources"}:
+        if db.execute(
+            f"SELECT count(*) FROM {table} ANTI JOIN games USING(game_id)"
+        ).fetchone()[0]:
+            raise ValueError(f"{table} contains an unknown game")
+    bad = db.execute("""SELECT game_id FROM games WHERE season IS NULL OR stage IS NULL OR
+        game_date IS NULL OR home_id IS NULL OR away_id IS NULL OR home_id=away_id
+        UNION ALL SELECT game_id FROM coverage WHERE status IS NULL OR status NOT IN
+        ('verified','rejected','missing','not_applicable') OR
+        (status<>'verified' AND coalesce(reason,'')='') LIMIT 1""").fetchone()
+    if bad:
+        raise ValueError(f"Invalid game or coverage record: {bad}")
+    for table in set(TABLES) - {"sources"}:
+        if db.execute(f"""SELECT count(*) FROM {table} t WHERE source_sha256 IS NOT NULL AND
+            NOT EXISTS (SELECT 1 FROM sources s WHERE s.source_sha256=t.source_sha256)""").fetchone()[
+            0
+        ]:
+            raise ValueError(f"{table} contains an unknown source")
+    if db.execute(
+        "SELECT count(*) FROM games g WHERE NOT EXISTS (SELECT 1 FROM coverage c WHERE g.game_id=c.game_id)"
+    ).fetchone()[0]:
+        raise ValueError("Game missing its coverage declaration")
+    for table in ("team_game", "player_game", "events", "injury_reports"):
+        mismatch = db.execute(
+            f"""
+            WITH actual AS (SELECT DISTINCT game_id FROM {table}),
+            declared AS (SELECT DISTINCT game_id FROM coverage WHERE dataset=? AND status='verified')
+            SELECT game_id FROM declared ANTI JOIN actual USING(game_id)
+            LIMIT 1""",
+            [table],
+        ).fetchone()
+        if mismatch:
+            raise ValueError(f"{table} declared verified without rows: {mismatch[0]}")
+    bad_final = db.execute("""
+        WITH ends AS (SELECT game_id,count(DISTINCT period) n,min(period) first_period,
+          max(period) last_period,arg_max(score_home,source_order) h,
+          arg_max(score_away,source_order) a FROM events GROUP BY game_id)
+        SELECT game_id FROM ends JOIN games USING(game_id)
+        WHERE first_period<>1 OR n<>last_period OR n<4 OR h IS DISTINCT FROM home_score OR
+        a IS DISTINCT FROM away_score LIMIT 1""").fetchone()
+    if bad_final:
+        raise ValueError(f"Event periods or final score differ: {bad_final[0]}")
 
 
 def restore(out, version, database):
@@ -178,10 +183,14 @@ def freeze_part(db, table, path, temp, out):
         )
         if checksum(path) != src:
             raise ValueError("Input changed during build")
+    return store_part(db, temp, out, path.name, src)
+
+
+def store_part(db, temp, out, name, src):
     result = {
         "sha256": checksum(temp),
         "input_sha256": src,
-        "partition": path.name,
+        "partition": name,
         "rows": db.execute(
             "SELECT count(*) FROM read_parquet(?)", [str(temp)]
         ).fetchone()[0],
@@ -202,13 +211,61 @@ def build(inputs, out):
         return _build(inputs, out)
 
 
-def _build(inputs, out, *, base=None):
+def replacement_filter(table):
+    predicate = "game_id IN (SELECT unnest(?))"
+    if table == "coverage":
+        predicate += " AND source='NBA LiveData' AND dataset IN ('events','team_game','player_game')"
+    return predicate
+
+
+def retain_parts(db, out, table, parts, replaced, temp):
+    if not replaced:
+        return list(parts)
+    keep = []
+    predicate = replacement_filter(table)
+    for entry in parts:
+        source = object_path(out, entry)
+        args = [str(source), sorted(replaced)]
+        count = db.execute(
+            f"SELECT count(*) FROM read_parquet(?) WHERE {predicate}", args
+        ).fetchone()[0]
+        if count and checksum(source) != entry["sha256"]:
+            raise ValueError(f"Corrupt base object {source.name}")
+        if count == 0:
+            keep.append(entry)
+        elif count < entry["rows"]:
+            db.execute(
+                f"COPY (SELECT * FROM read_parquet(?) WHERE NOT ({predicate}) ORDER BY {KEYS[table]}) "
+                f"TO {literal(temp)} (FORMAT PARQUET, COMPRESSION ZSTD)",
+                args,
+            )
+            keep.append(store_part(db, temp, out, entry["partition"], checksum(temp)))
+    return keep
+
+
+def copy_catalog(source, dest):
+    # APFS and reflink-enabled Linux filesystems can share unchanged database pages.
+    if sys.platform in ("darwin", "linux") and shutil.which("cp"):
+        flag = "-c" if sys.platform == "darwin" else "--reflink=always"
+        if (
+            subprocess.run(
+                ["cp", flag, "--", str(source), str(dest)], capture_output=True
+            ).returncode
+            == 0
+        ):
+            return
+    shutil.copyfile(source, dest)
+
+
+def _build(inputs, out, *, base=None, replacements=None, producer=None, metrics=None):
+    if metrics is None:
+        metrics = {}
     (out / "objects").mkdir(parents=True, exist_ok=True)
     (out / "releases").mkdir(exist_ok=True)
     tables = {}
     previous = {}
     if (out / "CURRENT").exists():
-        _, current = frozen(out)
+        previous_id, current = frozen(out)
         if (
             current["duckdb"] == duckdb.__version__
             and current["rules_sha256"] == rule_digest()
@@ -221,12 +278,26 @@ def _build(inputs, out, *, base=None):
     with tempfile.TemporaryDirectory(dir=out) as tmp, duckdb.connect() as db:
         tmp = Path(tmp)
         db.execute("SET threads=1; SET TimeZone='UTC'")
+        additions = {}
         for table in [*TABLES, "history_events"]:
             pattern = "*.parquet" if table == "history_events" else "*.ndjson*"
             paths = sorted((inputs / table).glob(pattern))
             if (inputs / (table + ".ndjson")).exists():
                 paths.append(inputs / (table + ".ndjson"))
-            parts = list(base["tables"][table]) if base else []
+            replaced = (replacements or {}).get(table, set())
+            parts = (
+                retain_parts(
+                    db,
+                    out,
+                    table,
+                    base["tables"][table],
+                    replaced,
+                    tmp / "kept.parquet",
+                )
+                if base
+                else []
+            )
+            additions[table] = []
             for p in paths:
                 key = (table, p.name, checksum(p))
                 entry = previous.get(key)
@@ -235,12 +306,14 @@ def _build(inputs, out, *, base=None):
                 elif checksum(object_path(out, entry)) != entry["sha256"]:
                     raise ValueError("Corrupt previously published object")
                 parts.append(entry)
+                additions[table].append(entry)
             tables[table] = parts
         if not sum(p["rows"] for p in tables["games"]):
             raise ValueError("Empty fixture inventory")
         manifest = encoded(
             {
                 "format": FORMAT,
+                **({"producer": producer} if producer else {}),
                 "rules_sha256": rule_digest(),
                 "duckdb": duckdb.__version__,
                 "tables": tables,
@@ -251,7 +324,32 @@ def _build(inputs, out, *, base=None):
         if not dest.exists():
             staged = tmp / "release"
             staged.mkdir()
-            load_database(out, tables, staged / "catalog.duckdb")
+            database = staged / "catalog.duckdb"
+            started = perf_counter()
+            if base and previous and not additions["history_events"]:
+                old = out / "releases" / previous_id
+                metrics["mode"] = "incremental"
+                copy_catalog(old / "catalog.duckdb", database)
+                if checksum(database) != (old / "catalog.sha256").read_text().strip():
+                    raise ValueError("Base catalog checksum mismatch")
+                with duckdb.connect(str(database)) as conn:
+                    for table, ids in (replacements or {}).items():
+                        conn.execute(
+                            f"DELETE FROM {table} WHERE {replacement_filter(table)}",
+                            [sorted(ids)],
+                        )
+                    for table, entries in additions.items():
+                        for entry in entries:
+                            conn.execute(
+                                f"INSERT INTO {table} BY NAME SELECT * FROM read_parquet(?)",
+                                [str(object_path(out, entry))],
+                            )
+                    validate_database(conn)
+            else:
+                metrics["mode"] = "full"
+                load_database(out, tables, database)
+            metrics["catalog_seconds"] = round(perf_counter() - started, 3)
+            metrics["catalog_bytes"] = database.stat().st_size
             (staged / "manifest.json").write_bytes(manifest)
             (staged / "catalog.sha256").write_text(
                 checksum(staged / "catalog.duckdb") + "\n"
@@ -261,7 +359,9 @@ def _build(inputs, out, *, base=None):
             except OSError:
                 if not dest.is_dir():
                     raise
+        started = perf_counter()
         verify(out, version)
+        metrics["verify_seconds"] = round(perf_counter() - started, 3)
         pointer = tmp / "CURRENT"
         pointer.write_text(version + "\n")
         os.replace(pointer, out / "CURRENT")

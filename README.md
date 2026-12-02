@@ -7,7 +7,7 @@ Build a versioned basketball research catalog on your own machine. Each release 
 From a Python 3.11+ project managed by uv, run:
 
 ```sh
-uv add "nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0"
+uv add "nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.4.0"
 ```
 
 Commit `pyproject.toml` and `uv.lock`. Other contributors can then run `uv sync` to install the same environment.
@@ -15,7 +15,7 @@ Commit `pyproject.toml` and `uv.lock`. Other contributors can then run `uv sync`
 For a pip project, add this line to `requirements.txt` and run `python -m pip install -r requirements.txt` in the project environment:
 
 ```text
-nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0
+nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.4.0
 ```
 
 To fetch new games, run `uv run nba-foundation update ./warehouse` (or `nba-foundation update ./warehouse` in an activated environment). Once the command reports a release, open it from a script or notebook using that same environment and warehouse path:
@@ -51,9 +51,17 @@ Restart Codex after installing. Try “Use $nba-data-foundation to update my war
 
 ## Update a local warehouse
 
-Run `nba-foundation update warehouse` whenever you want new finals. On first use it checks games from yesterday (US Eastern time) through the current schedule. On subsequent runs it also checks back to the latest game date already in the warehouse. To request an earlier start in the upstream season, use `nba-foundation update warehouse --since 2026-11-01`. The output lists added NBA game IDs and the resulting release ID. A new Catalog handle opens that release.
+Run `nba-foundation update warehouse` for current-season regular-season and playoff games. Times are US Eastern. On first use the window begins yesterday. Later runs catch up from the most recent warehouse game date and retry known incomplete games in the upstream schedule. Use inclusive `--since` and `--through` to select a window:
 
-The command reads the NBA CDN schedule, play-by-play and box scores for completed regular-season and playoff games. Existing game IDs are skipped, including those with previously declared gaps. A failed download or validation leaves CURRENT untouched. If the CDN is unavailable, retry or supply an accessible, identically structured source with `--base-url URL`. This command covers the season present in that schedule. Use the offline build workflow for older schedules and corrections.
+```sh
+nba-foundation update warehouse --since 2026-12-01 --through 2026-12-01
+```
+
+For each day, `expected` lists scheduled finals, `verified` lists games with verified events and both box-score datasets, `pending` gives the missing or rejected datasets and reasons, and `not_final` lists scheduled games still awaiting a final. Verified datasets from other providers remain available. A feed failure can publish partial coverage; a schedule or publication failure leaves the prior release active. Inspect `pending` even on a successful command. Rerun to repair gaps. Use `--refresh` to check already verified LiveData for corrections in the window. Failed refreshes preserve previous verified facts and are reported under `refresh_errors`. Conflicts with verified scores from another provider require reconciliation.
+
+The updater records feed URLs, receipt times, SHA-256 digests and the adapter version. Raw bodies are deduplicated under `warehouse/raw/<sha256>`. Use `--raw-cache DIR` to store them under `DIR/nba-source-bodies-v1`, `--raw-retention-days N` to expire bodies unused for N days, or `--no-raw-cache` to retain only catalog provenance. Expiring a body removes local replay of its original bytes; pinned data releases remain readable.
+
+Preparation runs outside the publish lock. If a different writer publishes during preparation, rerun against the new release. Compatible releases update the affected catalog rows and reuse immutable Parquet; an older ruleset triggers a full catalog rebuild once. Each release still exposes a standalone database. The result includes preparation, publication, catalog and full verification timings. For models, `Catalog.verified_finals(season, day)` returns official scores with team identities, provider, source digest and release ID.
 
 ## Try it with fictional games
 

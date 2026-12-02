@@ -177,6 +177,36 @@ class Catalog:
         """Independent DuckDB cursor for a trusted local SQL analysis; use as a context manager."""
         return self._db.cursor()
 
+    def verified_finals(self, season, day):
+        """Return official final scores backed by matching verified team box scores."""
+        rows = self._db.execute(
+            """
+            SELECT g.game_id, g.home_id, g.away_id, g.game_date,
+                   h.points, a.points, c.source, c.source_sha256
+            FROM games g
+            JOIN team_game h ON h.game_id=g.game_id AND h.team_id=g.home_id
+            JOIN team_game a ON a.game_id=g.game_id AND a.team_id=g.away_id
+            JOIN coverage c ON c.game_id=g.game_id AND c.dataset='team_game'
+                AND c.status='verified' AND c.source IN ('NBA LiveData','LeagueGameLog')
+                AND c.source_sha256=h.source_sha256 AND c.source_sha256=a.source_sha256
+            WHERE g.season=? AND g.game_date=? AND h.points=g.home_score AND a.points=g.away_score
+            QUALIFY row_number() OVER (PARTITION BY g.game_id ORDER BY c.source)=1
+            ORDER BY g.game_id
+        """,
+            [season, day],
+        ).fetchall()
+        fields = (
+            "game_id",
+            "home_id",
+            "away_id",
+            "game_date",
+            "home_score",
+            "away_score",
+            "source",
+            "source_sha256",
+        )
+        return [dict(zip(fields, row), release_id=self.release_id) for row in rows]
+
     def datasets(self):
         return list(self._names)
 

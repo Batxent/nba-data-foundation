@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.4.0
+
+Updates publish daily coverage, repair incomplete games and refresh official corrections. Raw source caching records URL, receipt time and digest. Compatible warehouses update their catalog incrementally. Use `Catalog.verified_finals(season, day)` for release-pinned official scores.
+
 ## 0.3.0
 
 Run `nba-foundation update warehouse` to append newly completed regular-season and playoff games from the current NBA schedule. The command downloads and validates NBA play-by-play and box scores before publishing a local release. Use `--since YYYY-MM-DD` to backfill missing games by Eastern game date. Existing game IDs are skipped, including games with later corrections.
