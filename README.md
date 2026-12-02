@@ -15,6 +15,12 @@ Build a versioned basketball research catalog on your own machine. Each release 
 
 Read the [architecture and interface guide](docs/architecture.md) for executable examples, timing assumptions and the distributed deployment design. Install `.[arrow]` for streaming Arrow record batches. The core package reads and writes Parquet through DuckDB.
 
+## Update a local warehouse
+
+Run `nba-foundation update warehouse` whenever you want new finals. On first use it checks games from yesterday (US Eastern time) through the current schedule. On subsequent runs it also checks back to the latest game date already in the warehouse. To request an earlier start in the upstream season, use `nba-foundation update warehouse --since 2026-11-01`. The output lists added NBA game IDs and the resulting release ID. A new Catalog handle opens that release.
+
+The command reads the NBA CDN schedule, play-by-play and box scores for completed regular-season and playoff games. Existing game IDs are skipped, including those with previously declared gaps. A failed download or validation leaves CURRENT untouched. If the CDN is unavailable, retry or supply an accessible, identically structured source with `--base-url URL`. This command covers the season present in that schedule. Use the offline build workflow for older schedules and corrections.
+
 ## Try it with fictional games
 
 Python 3.11+ and a local filesystem with hard-link support are required.

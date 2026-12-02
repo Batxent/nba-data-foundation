@@ -100,7 +100,16 @@ def box_rows(game, box, sha):
     return teams, players
 
 
-def convert(schedule, feeds, inputs):
+def convert(
+    schedule,
+    feeds,
+    inputs,
+    *,
+    game_ids=None,
+    partition=None,
+    known_schedule=False,
+    strict=False,
+):
     raw = schedule.read_bytes()
     origin = hashlib.sha256(raw).hexdigest()
     league = json.loads(raw)["leagueSchedule"]
@@ -110,11 +119,14 @@ def convert(schedule, feeds, inputs):
     if not re.fullmatch(r"\d{4}-\d{2}", season):
         raise ValueError("Invalid season")
     inputs.mkdir(parents=True, exist_ok=False)
-    with Partition(inputs, season) as part:
-        part.source(origin, "NBA schedule", "schedule:" + season)
+    with Partition(inputs, partition or season) as part:
+        if not known_schedule:
+            part.source(origin, "NBA schedule", "schedule:" + season)
         for day in league["gameDates"]:
             for row in day["games"]:
                 gid = row["gameId"]
+                if game_ids is not None and gid not in game_ids:
+                    continue
                 stage = {"002": "regular", "004": "playoffs"}.get(gid[:3])
                 if not stage or int(row["gameStatus"]) != 3:
                     continue
@@ -163,6 +175,8 @@ def convert(schedule, feeds, inputs):
                     KeyError,
                     IndexError,
                 ) as error:
+                    if strict:
+                        raise ValueError(f"{gid}: {error}") from error
                     status = (
                         "missing"
                         if isinstance(error, FileNotFoundError)

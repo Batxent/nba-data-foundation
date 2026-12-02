@@ -8,6 +8,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from filelock import FileLock
+
 import duckdb
 
 from .history import add_history
@@ -195,6 +197,12 @@ def freeze_part(db, table, path, temp, out):
 
 
 def build(inputs, out):
+    out.mkdir(parents=True, exist_ok=True)
+    with FileLock(out / ".publish.lock"):
+        return _build(inputs, out)
+
+
+def _build(inputs, out, *, base=None):
     (out / "objects").mkdir(parents=True, exist_ok=True)
     (out / "releases").mkdir(exist_ok=True)
     tables = {}
@@ -218,7 +226,7 @@ def build(inputs, out):
             paths = sorted((inputs / table).glob(pattern))
             if (inputs / (table + ".ndjson")).exists():
                 paths.append(inputs / (table + ".ndjson"))
-            parts = []
+            parts = list(base["tables"][table]) if base else []
             for p in paths:
                 key = (table, p.name, checksum(p))
                 entry = previous.get(key)

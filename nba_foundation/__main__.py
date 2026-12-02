@@ -1,6 +1,8 @@
 import argparse
 import json
 from pathlib import Path
+from datetime import date
+from .update import update, CDN
 
 from . import access_cli
 from . import build, restore, verify
@@ -24,6 +26,14 @@ def main():
     p = commands.add_parser("convert-nba")
     for arg in ("schedule", "feeds", "inputs"):
         p.add_argument(arg, type=Path)
+    p = commands.add_parser("update", help="fetch newly completed NBA games")
+    p.add_argument("warehouse", type=Path)
+    p.add_argument(
+        "--since", type=date.fromisoformat, help="first Eastern game date (inclusive)"
+    )
+    p.add_argument(
+        "--base-url", default=CDN, help="NBA static/json root or compatible mirror"
+    )
     p = commands.add_parser("build")
     p.add_argument("inputs", type=Path)
     p.add_argument("warehouse", type=Path)
@@ -48,6 +58,13 @@ def main():
         (demo_training if args.training else demo)(args.inputs)
     elif args.command == "convert-nba":
         convert(args.schedule, args.feeds, args.inputs)
+    elif args.command == "update":
+        try:
+            print(
+                json.dumps(update(args.warehouse, args.since, args.base_url), indent=2)
+            )
+        except (OSError, ValueError, KeyError) as exc:
+            parser.exit(1, f"Update failed: {exc}\n")
     elif args.command == "build":
         print(build(args.inputs, args.warehouse))
     elif args.command == "diff":
