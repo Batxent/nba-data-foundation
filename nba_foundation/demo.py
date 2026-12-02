@@ -65,3 +65,59 @@ def demo(path):
         (path / (table + ".ndjson")).write_text(
             "".join(json.dumps(r) + "\n" for r in rows)
         )
+
+
+def demo_training(path):
+    """Eight fictional two-game slates with evidenced final/report receipt times."""
+    from datetime import date, timedelta
+    from .ingest import Partition
+
+    path.mkdir(parents=True, exist_ok=False)
+    teams = ("red", "blue", "gold", "lime")
+    with Partition(path, "fictional-season") as part:
+        for index in range(8):
+            day = str(date(2020, 1, 2) + timedelta(days=index))
+            for match in range(2):
+                gid = f"fixture-{index + 1}-{match + 1}"
+                h, a = teams[2 * match : 2 * match + 2]
+                if index % 2:
+                    h, a = a, h
+                game = dict(
+                    game_id=gid,
+                    season="DEMO",
+                    stage="regular",
+                    game_date=day,
+                    tip_at=day + "T18:00:00Z",
+                    home_id=h,
+                    away_id=a,
+                    home_score=102 if (index + match) % 2 else 98,
+                    away_score=100,
+                )
+                raw = json.dumps(game, sort_keys=True).encode()
+                sha = part.source(
+                    hashlib.sha256(raw).hexdigest(),
+                    "synthetic",
+                    "fixture:" + gid,
+                    day + "T20:30:00Z",
+                )
+                part.put("games", {**game, "source_sha256": sha})
+                part.coverage(gid, "outcome", "synthetic", "verified", sha=sha)
+                report = hashlib.sha256(
+                    ("fictional injury bulletin " + gid).encode()
+                ).hexdigest()
+                received = day + (
+                    "T18:30:00Z" if (index + match) % 3 == 0 else "T16:30:00Z"
+                )
+                part.source(report, "synthetic", "report:" + gid, received)
+                part.put(
+                    "injury_reports",
+                    dict(
+                        game_id=gid,
+                        source_sha256=report,
+                        published_at=day + "T16:00:00Z",
+                        received_at=received,
+                    ),
+                )
+                part.coverage(
+                    gid, "injury_reports", "synthetic", "verified", sha=report
+                )

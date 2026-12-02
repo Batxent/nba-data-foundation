@@ -5,7 +5,7 @@ from pathlib import Path
 from . import access_cli
 from . import build, restore, verify
 from .changes import changes
-from .demo import demo
+from .demo import demo, demo_training
 from .livedata import convert
 
 
@@ -14,7 +14,13 @@ def main():
         description="Build and verify a local basketball data release"
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("demo").add_argument("inputs", type=Path)
+    p = commands.add_parser("demo")
+    p.add_argument("inputs", type=Path)
+    p.add_argument(
+        "--training",
+        action="store_true",
+        help="generate eight fictional slates for chronological ML splits",
+    )
     p = commands.add_parser("convert-nba")
     for arg in ("schedule", "feeds", "inputs"):
         p.add_argument(arg, type=Path)
@@ -39,7 +45,7 @@ def main():
         except (ValueError, KeyError, OSError) as exc:
             parser.exit(1, f"{exc}\n")
     if args.command == "demo":
-        demo(args.inputs)
+        (demo_training if args.training else demo)(args.inputs)
     elif args.command == "convert-nba":
         convert(args.schedule, args.feeds, args.inputs)
     elif args.command == "build":

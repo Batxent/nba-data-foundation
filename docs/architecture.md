@@ -98,9 +98,13 @@ This path reads physical partitions directly. For a derived relation or game-sco
 - **Artifacts** comprise features, labels, strictly recipe-eligible training rows, exclusions and a recipe receipt with feature names, split dates/counts, label policy, hashes and input release. Join on game ID. Use the named feature columns in the receipt. Carry that receipt into model metadata; fit imputers and scalers only on the training partition.
 
 ```sh
-nba-foundation training-set warehouse train-example \
-  --train-end 2020-01-03 --validation-end 2020-01-05 --availability system
+nba-foundation demo ml-inputs --training
+nba-foundation build ml-inputs ml-warehouse
+nba-foundation training-set ml-warehouse train-example \
+  --train-end 2020-01-05 --validation-end 2020-01-07 --availability system
 ```
+
+The fictional ML example yields 8 training, 4 validation and 4 test games, including both classes. To fit a model, read `fit_train.parquet`, select exactly the `feature_columns` from `recipe.json`, and use `home_win` as the label. An encoder must account for missing win rates in the opening slate.
 
 ## Extending the storage and service contracts
 

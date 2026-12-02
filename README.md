@@ -32,6 +32,16 @@ python -c "import duckdb; print(duckdb.connect('restored.duckdb', read_only=True
 
 The example has two scheduled games, one event feed and one injury report. The report was published before tip-off and collected the following day. Query `injury_t60_published` and `injury_t60_system` to see which historical questions it can answer.
 
+For a working supervised-learning example, generate eight fictional two-game slates:
+
+```sh
+nba-foundation demo ml-inputs --training
+nba-foundation build ml-inputs ml-warehouse
+nba-foundation training-set ml-warehouse training --train-end 2020-01-05 --validation-end 2020-01-07
+```
+
+Open `training/recipe.json` for the feature list and input release. `training/fit_train.parquet` contains the eight eligible training examples. The release assets also include the synthetic training bundle, the OpenAPI specification and input contracts.
+
 ## Import NBA LiveData locally
 
 Supply a ScheduleLeagueV2 response, plus uncompressed LiveData files in one directory named `playbyplay_GAMEID.json` and `boxscore_GAMEID.json`. Use a frozen schedule with the intended date coverage. The converter reads completed regular-season and playoff games in that snapshot. Play-in, cup finals and exhibitions have distinct stage identifiers and are outside this adapter. Each expected game gets a coverage record even if its feeds are absent. Event and box facts from this adapter are admitted together after checking game identity, all periods, the final score and player scoring totals.

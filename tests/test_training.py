@@ -93,3 +93,27 @@ class TrainingTests(unittest.TestCase):
                         .fetchone()[0],
                         0,
                     )
+
+    def test_public_training_example_has_usable_time_ordered_splits(self):
+        from nba_foundation.demo import demo_training
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            demo_training(root / "inputs")
+            build(root / "inputs", root / "wh")
+            with Catalog(root / "wh") as cat:
+                receipt = export_home_win(
+                    cat,
+                    root / "example",
+                    train_end=date(2020, 1, 5),
+                    validation_end=date(2020, 1, 7),
+                )
+            self.assertEqual(
+                receipt["split_counts"], {"train": 8, "validation": 4, "test": 4}
+            )
+            self.assertEqual(receipt["fit_rows"], 8)
+            with duckdb.connect() as db:
+                rows = db.read_parquet(str(root / "example" / "fit_train.parquet"))
+                self.assertEqual(
+                    rows.aggregate("min(home_win),max(home_win)").fetchone(), (0, 1)
+                )
