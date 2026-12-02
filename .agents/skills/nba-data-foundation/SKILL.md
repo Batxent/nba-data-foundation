@@ -1,15 +1,23 @@
 ---
 name: nba-data-foundation
-description: Use the nba-foundation CLI to update a local NBA Data Foundation warehouse, check game-level coverage, and query or export release-pinned play-by-play and box scores.
+description: Add NBA Data Foundation to a Python project, update a local NBA Data Foundation warehouse, check game-level coverage, and query or export release-pinned play-by-play and box scores.
 ---
 
 # NBA Data Foundation
 
-Use the warehouse path supplied by the user or already used by their project. For a new warehouse, the examples use `warehouse` relative to the project. For read-only questions, open the existing release. If the CLI is missing, install it in the project's Python 3.11+ environment:
+Use the warehouse path supplied by the user or already used by their project. For a new warehouse, the examples use `warehouse` relative to the project. For read-only questions, open the existing release.
+
+## Add the project dependency
+
+For a project integration request, inspect the project's existing dependency configuration and use its package manager. The library requires Python 3.11+. For uv, run this from the consuming project:
 
 ```sh
-python -m pip install "git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0"
+uv add "nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0"
 ```
+
+Keep the resulting project manifest and lockfile together. For a pip requirements workflow, add `nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0` to the project's requirements file and install it with `python -m pip install -r requirements.txt` (adjust the filename as needed). Preserve an existing compatible pin unless the user requests an upgrade. To verify the installation, run `python -c "from nba_foundation import Catalog"` in the project environment. Prefix Python and CLI commands with `uv run` in uv projects.
+
+A request to add the dependency only needs a working install. When the user also wants data, update the warehouse and open the resulting release with `Catalog("./warehouse")` from the same project directory.
 
 ## Bring in new games
 

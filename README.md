@@ -2,6 +2,32 @@
 
 Build a versioned basketball research catalog on your own machine. Each release includes a portable DuckDB database, immutable Parquet partitions, source references and game-level coverage. A researcher can pin the release ID, inspect exclusions and rebuild the database after moving the warehouse.
 
+## Use as a Python dependency
+
+From a Python 3.11+ project managed by uv, run:
+
+```sh
+uv add "nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0"
+```
+
+Commit `pyproject.toml` and `uv.lock`. Other contributors can then run `uv sync` to install the same environment.
+
+For a pip project, add this line to `requirements.txt` and run `python -m pip install -r requirements.txt` in the project environment:
+
+```text
+nba-data-foundation @ git+https://github.com/Batxent/nba-data-foundation.git@v0.3.0
+```
+
+To fetch new games, run `uv run nba-foundation update ./warehouse` (or `nba-foundation update ./warehouse` in an activated environment). Once the command reports a release, open it from a script or notebook using that same environment and warehouse path:
+
+```python
+from nba_foundation import Catalog
+
+catalog = Catalog("./warehouse")
+```
+
+The Git tag pins the software version. Record the data release ID returned by `update` to reproduce a particular analysis.
+
 ## Choose an interface
 
 | Task | Entry point |
